@@ -26,7 +26,7 @@
   .primario:disabled { background: #7F9DBD; }
   .secundario { background: #FFFFFF; color: #0B4F94; border: 1px solid #0B4F94; }
   .camara { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
-  #vista { display: none; width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: #0F1B2D; }
+  .vista { display: none; width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: #0F1B2D; }
   #error { display: none; margin: 0; padding: 12px 14px; border-radius: 10px; background: #FDE7E6; color: #9F1A17; font-size: 15px; line-height: 1.4; font-weight: 600; }
   .aviso { text-align: center; align-items: center; padding-top: 48px; }
   .aviso h2 { margin: 0; font-size: 22px; }
@@ -63,21 +63,32 @@
     <p class="ayuda">Tal como aparece en el tablero, sin puntos ni comas.</p>
   </div>
 
+  <div class="tarjeta">
+    <span class="lbl" id="lblFotoKm">Foto del kilometraje</span>
+    <img class="vista" id="vistaKm" alt="Foto del kilometraje">
+    <label class="boton secundario" for="fotoKm">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+      <span id="txtFotoKm">Tomar foto del kilometraje</span>
+    </label>
+    <input class="camara" type="file" id="fotoKm" accept="image/*" capture="environment" aria-labelledby="lblFotoKm">
+    <p class="ayuda">Se abre la cámara. Que se lea bien el km del tablero.</p>
+  </div>
+
   <div class="tarjeta" id="cajaHoras" hidden>
     <label for="horas">Horas del Thermo King (horómetro)</label>
     <input type="text" id="horas" inputmode="numeric" autocomplete="off" placeholder="Solo números">
     <p class="ayuda">Está en la pantalla del control del Thermo King.</p>
   </div>
 
-  <div class="tarjeta">
-    <span class="lbl" id="lblFoto">Foto del tablero</span>
-    <img id="vista" alt="Foto del tablero">
-    <label class="boton secundario" for="foto">
+  <div class="tarjeta" id="cajaFotoHoras" hidden>
+    <span class="lbl" id="lblFotoHoras">Foto del horómetro</span>
+    <img class="vista" id="vistaHoras" alt="Foto del horómetro">
+    <label class="boton secundario" for="fotoHoras">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
-      <span id="txtFoto">Tomar foto con la cámara</span>
+      <span id="txtFotoHoras">Tomar foto del horómetro</span>
     </label>
-    <input class="camara" type="file" id="foto" accept="image/*" capture="environment" aria-labelledby="lblFoto">
-    <p class="ayuda">Se abre la cámara. Que se lean bien el km y las horas.</p>
+    <input class="camara" type="file" id="fotoHoras" accept="image/*" capture="environment" aria-labelledby="lblFotoHoras">
+    <p class="ayuda">Se abre la cámara. Que se lean bien las horas en la pantalla del Thermo King.</p>
   </div>
 
   <div class="tarjeta">
@@ -99,12 +110,12 @@
 
 <script>
   // App web de Google que guarda las capturas en la hoja "Control de flotilla LABEN".
-  var API = 'https://script.google.com/macros/s/AKfycbyHQqRPA4M5GPoxGGNGyeuYRbbfti7AADFP_HvrGNHWUMpka3y1rONQCRCROb_-HU8/exec';
+  var API = 'https://script.google.com/macros/s/AKfycbyjlxUNMzf99ENV5rx4g7etawI7jAykTbdKVnxHHhDq8lBC9RxRnBbyjOOCQmn9_GM/exec';
   var MAX_MIN_FOTO = 15; // la foto debe ser de este momento
 
   var q = new URLSearchParams(location.search);
   var U = { eco: q.get('u') || '', k: q.get('k') || '' };
-  var foto = null;
+  var fotos = { Km: null, Horas: null };
 
   function $(id) { return document.getElementById(id); }
   function mostrar(id) { ['cargando', 'falla', 'forma', 'listo'].forEach(function (x) { $(x).hidden = x !== id; }); window.scrollTo(0, 0); }
@@ -134,6 +145,7 @@
         $('tUnidad').textContent = 'Unidad ' + d.eco;
         $('tDetalle').textContent = d.desc + ' · ' + d.placas + ' · Thermo King ' + d.tk;
         $('cajaHoras').hidden = !d.horometro;
+        $('cajaFotoHoras').hidden = !d.horometro;
         try { $('chofer').value = localStorage.getItem('chofer') || ''; } catch (e) {}
         mostrar('forma');
       })
@@ -142,24 +154,35 @@
 
   $('reintentar').addEventListener('click', cargarUnidad);
 
-  $('foto').addEventListener('change', function () {
-    error('');
-    var f = this.files && this.files[0];
-    if (!f) return;
-    if (!/^image\//.test(f.type)) { error('Eso no es una foto. Toma la foto con la cámara.'); return; }
-    if (f.lastModified && Date.now() - f.lastModified > MAX_MIN_FOTO * 60000) {
-      foto = null;
-      this.value = '';
-      error('La foto tiene que tomarse en este momento con la cámara, no de la galería.');
-      return;
-    }
-    comprimir(f).then(function (dataUrl) {
-      foto = dataUrl;
-      $('vista').src = dataUrl;
-      $('vista').style.display = 'block';
-      $('txtFoto').textContent = 'Volver a tomar la foto';
-    }).catch(function (e) { error(e.message); });
-  });
+  var TEXTO_BOTON = { Km: 'Tomar foto del kilometraje', Horas: 'Tomar foto del horómetro' };
+  function prepararFoto(clave) {
+    $('foto' + clave).addEventListener('change', function () {
+      error('');
+      var f = this.files && this.files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type)) { error('Eso no es una foto. Tómala con la cámara.'); return; }
+      if (f.lastModified && Date.now() - f.lastModified > MAX_MIN_FOTO * 60000) {
+        fotos[clave] = null;
+        this.value = '';
+        error('La foto tiene que tomarse en este momento con la cámara, no de la galería.');
+        return;
+      }
+      comprimir(f).then(function (dataUrl) {
+        fotos[clave] = dataUrl;
+        $('vista' + clave).src = dataUrl;
+        $('vista' + clave).style.display = 'block';
+        $('txtFoto' + clave).textContent = 'Volver a tomar la foto';
+      }).catch(function (e) { error(e.message); });
+    });
+  }
+  function limpiarFoto(clave) {
+    fotos[clave] = null;
+    $('foto' + clave).value = '';
+    $('vista' + clave).style.display = 'none';
+    $('txtFoto' + clave).textContent = TEXTO_BOTON[clave];
+  }
+  prepararFoto('Km');
+  prepararFoto('Horas');
 
   function comprimir(file) {
     return new Promise(function (ok, mal) {
@@ -186,14 +209,18 @@
     var horas = soloNumeros($('horas').value);
     var chofer = $('chofer').value.trim();
     if (!km || Number(km) <= 0) { error('Escribe el km del tablero.'); $('km').focus(); return; }
+    if (!fotos.Km) { error('Toma la foto del kilometraje con la cámara.'); return; }
     if (U.horometro && horas === '') { error('Escribe las horas del horómetro del Thermo King.'); $('horas').focus(); return; }
-    if (!foto) { error('Toma la foto del tablero con la cámara.'); return; }
+    if (U.horometro && !fotos.Horas) { error('Toma la foto del horómetro con la cámara.'); return; }
     if (!chofer) { error('Escribe tu nombre.'); $('chofer').focus(); return; }
+    var resumen = 'Vas a registrar:\n\nUnidad ' + U.eco + '\nKm: ' + Number(km).toLocaleString('en-US') +
+      (U.horometro ? '\nHoras del Thermo King: ' + Number(horas).toLocaleString('en-US') : '') + '\n\n¿Los números son correctos?';
+    if (!window.confirm(resumen)) { $('km').focus(); return; }
     try { localStorage.setItem('chofer', chofer); } catch (e) {}
     var b = $('enviar');
     b.disabled = true;
     b.textContent = 'Enviando…';
-    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, horas: horas, chofer: chofer, foto: foto }) })
+    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, horas: horas, chofer: chofer, foto: fotos.Km, fotoHoras: U.horometro ? fotos.Horas : '' }) })
       .then(function (r) {
         b.disabled = false;
         b.textContent = 'Enviar';
@@ -212,10 +239,8 @@
   $('otra').addEventListener('click', function () {
     $('km').value = '';
     $('horas').value = '';
-    $('foto').value = '';
-    foto = null;
-    $('vista').style.display = 'none';
-    $('txtFoto').textContent = 'Tomar foto con la cámara';
+    limpiarFoto('Km');
+    limpiarFoto('Horas');
     error('');
     mostrar('forma');
   });
