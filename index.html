@@ -25,6 +25,9 @@
   .primario { background: #0B4F94; color: #FFFFFF; }
   .primario:disabled { background: #7F9DBD; }
   .secundario { background: #FFFFFF; color: #0B4F94; border: 1px solid #0B4F94; }
+  .opcion { flex: 1; }
+  .opcion.activa { background: #0B4F94; color: #FFFFFF; border-color: #0B4F94; }
+  textarea { width: 100%; border: 1px solid #B9C3D0; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px; color: #0F1B2D; resize: vertical; }
   .camara { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
   .vista { display: none; width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; background: #0F1B2D; }
   #error { display: none; margin: 0; padding: 12px 14px; border-radius: 10px; background: #FDE7E6; color: #9F1A17; font-size: 15px; line-height: 1.4; font-weight: 600; }
@@ -74,21 +77,23 @@
     <p class="ayuda">Se abre la cámara. Que se lea bien el km del tablero.</p>
   </div>
 
-  <div class="tarjeta" id="cajaHoras" hidden>
-    <label for="horas">Horas del Thermo King (horómetro)</label>
-    <input type="text" id="horas" inputmode="numeric" autocomplete="off" placeholder="Solo números">
-    <p class="ayuda">Está en la pantalla del control del Thermo King.</p>
-  </div>
-
-  <div class="tarjeta" id="cajaFotoHoras" hidden>
-    <span class="lbl" id="lblFotoHoras">Foto del horómetro</span>
-    <img class="vista" id="vistaHoras" alt="Foto del horómetro">
-    <label class="boton secundario" for="fotoHoras">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
-      <span id="txtFotoHoras">Tomar foto del horómetro</span>
-    </label>
-    <input class="camara" type="file" id="fotoHoras" accept="image/*" capture="environment" aria-labelledby="lblFotoHoras">
-    <p class="ayuda">Se abre la cámara. Que se lean bien las horas en la pantalla del Thermo King.</p>
+  <div class="tarjeta">
+    <span class="lbl" id="lblFalla">¿La unidad tiene alguna falla?</span>
+    <div style="display:flex;gap:8px" role="group" aria-labelledby="lblFalla">
+      <button type="button" class="boton secundario opcion activa" id="fallaNo" aria-pressed="true">No</button>
+      <button type="button" class="boton secundario opcion" id="fallaSi" aria-pressed="false">Sí, reportar falla</button>
+    </div>
+    <div id="cajaFalla" hidden style="display:flex;flex-direction:column;gap:8px">
+      <label for="falla">Describe la falla</label>
+      <textarea id="falla" rows="3" maxlength="1000" placeholder="Ej. la llanta trasera derecha pierde aire"></textarea>
+      <img class="vista" id="vistaFalla" alt="Foto de la falla">
+      <label class="boton secundario" for="fotoFalla">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+        <span id="txtFotoFalla">Foto de la falla (opcional)</span>
+      </label>
+      <input class="camara" type="file" id="fotoFalla" accept="image/*" capture="environment" aria-label="Foto de la falla">
+      <p class="ayuda">El coordinador recibe el aviso en ese momento.</p>
+    </div>
   </div>
 
   <div class="tarjeta">
@@ -110,12 +115,13 @@
 
 <script>
   // App web de Google que guarda las capturas en la hoja "Control de flotilla LABEN".
-  var API = 'https://script.google.com/macros/s/AKfycbyjlxUNMzf99ENV5rx4g7etawI7jAykTbdKVnxHHhDq8lBC9RxRnBbyjOOCQmn9_GM/exec';
+  var API = 'https://script.google.com/macros/s/AKfycbzQWM_YIXkiV0cQVhqZiLoi7tCu6_T-W3IAO27rDeOPNg1eGvaAADwzbhmGTnVS/exec';
   var MAX_MIN_FOTO = 15; // la foto debe ser de este momento
 
   var q = new URLSearchParams(location.search);
   var U = { eco: q.get('u') || '', k: q.get('k') || '' };
-  var fotos = { Km: null, Horas: null };
+  var fotos = { Km: null, Falla: null };
+  var reportaFalla = false;
 
   function $(id) { return document.getElementById(id); }
   function mostrar(id) { ['cargando', 'falla', 'forma', 'listo'].forEach(function (x) { $(x).hidden = x !== id; }); window.scrollTo(0, 0); }
@@ -141,11 +147,9 @@
     api({ url: API + '?api=unidad&u=' + encodeURIComponent(U.eco) + '&k=' + encodeURIComponent(U.k) })
       .then(function (d) {
         if (!d.ok) { falla('Código QR no válido', d.error || 'Pide al coordinador de logística una etiqueta nueva.', false); return; }
-        U.desc = d.desc; U.placas = d.placas; U.tk = d.tk; U.horometro = d.horometro;
+        U.desc = d.desc; U.placas = d.placas; U.tk = d.tk;
         $('tUnidad').textContent = 'Unidad ' + d.eco;
         $('tDetalle').textContent = d.desc + ' · ' + d.placas + ' · Thermo King ' + d.tk;
-        $('cajaHoras').hidden = !d.horometro;
-        $('cajaFotoHoras').hidden = !d.horometro;
         try { $('chofer').value = localStorage.getItem('chofer') || ''; } catch (e) {}
         mostrar('forma');
       })
@@ -154,7 +158,7 @@
 
   $('reintentar').addEventListener('click', cargarUnidad);
 
-  var TEXTO_BOTON = { Km: 'Tomar foto del kilometraje', Horas: 'Tomar foto del horómetro' };
+  var TEXTO_BOTON = { Km: 'Tomar foto del kilometraje', Falla: 'Foto de la falla (opcional)' };
   function prepararFoto(clave) {
     $('foto' + clave).addEventListener('change', function () {
       error('');
@@ -182,7 +186,16 @@
     $('txtFoto' + clave).textContent = TEXTO_BOTON[clave];
   }
   prepararFoto('Km');
-  prepararFoto('Horas');
+  prepararFoto('Falla');
+  function marcarFalla(si) {
+    reportaFalla = si;
+    $('fallaSi').classList.toggle('activa', si); $('fallaSi').setAttribute('aria-pressed', si);
+    $('fallaNo').classList.toggle('activa', !si); $('fallaNo').setAttribute('aria-pressed', !si);
+    $('cajaFalla').hidden = !si;
+    if (si) $('falla').focus();
+  }
+  $('fallaNo').addEventListener('click', function () { marcarFalla(false); });
+  $('fallaSi').addEventListener('click', function () { marcarFalla(true); });
 
   function comprimir(file) {
     return new Promise(function (ok, mal) {
@@ -206,21 +219,19 @@
   $('enviar').addEventListener('click', function () {
     error('');
     var km = soloNumeros($('km').value);
-    var horas = soloNumeros($('horas').value);
     var chofer = $('chofer').value.trim();
     if (!km || Number(km) <= 0) { error('Escribe el km del tablero.'); $('km').focus(); return; }
     if (!fotos.Km) { error('Toma la foto del kilometraje con la cámara.'); return; }
-    if (U.horometro && horas === '') { error('Escribe las horas del horómetro del Thermo King.'); $('horas').focus(); return; }
-    if (U.horometro && !fotos.Horas) { error('Toma la foto del horómetro con la cámara.'); return; }
+    var falla = reportaFalla ? $('falla').value.trim() : '';
+    if (reportaFalla && falla.length < 5) { error('Describe la falla.'); $('falla').focus(); return; }
     if (!chofer) { error('Escribe tu nombre.'); $('chofer').focus(); return; }
-    var resumen = 'Vas a registrar:\n\nUnidad ' + U.eco + '\nKm: ' + Number(km).toLocaleString('en-US') +
-      (U.horometro ? '\nHoras del Thermo King: ' + Number(horas).toLocaleString('en-US') : '') + '\n\n¿Los números son correctos?';
+    var resumen = 'Vas a registrar:\n\nUnidad ' + U.eco + '\nKm: ' + Number(km).toLocaleString('en-US') + (falla ? '\nFalla: ' + falla : '') + '\n\n¿Los datos son correctos?';
     if (!window.confirm(resumen)) { $('km').focus(); return; }
     try { localStorage.setItem('chofer', chofer); } catch (e) {}
     var b = $('enviar');
     b.disabled = true;
     b.textContent = 'Enviando…';
-    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, horas: horas, chofer: chofer, foto: fotos.Km, fotoHoras: U.horometro ? fotos.Horas : '' }) })
+    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, chofer: chofer, foto: fotos.Km, falla: falla, fotoFalla: falla ? (fotos.Falla || '') : '' }) })
       .then(function (r) {
         b.disabled = false;
         b.textContent = 'Enviar';
@@ -238,9 +249,10 @@
 
   $('otra').addEventListener('click', function () {
     $('km').value = '';
-    $('horas').value = '';
     limpiarFoto('Km');
-    limpiarFoto('Horas');
+    limpiarFoto('Falla');
+    $('falla').value = '';
+    marcarFalla(false);
     error('');
     mostrar('forma');
   });
