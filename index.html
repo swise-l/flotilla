@@ -41,7 +41,7 @@
 <header>
   <p class="marca">LABEN · Logística</p>
   <h1>Captura diaria</h1>
-  <p class="sub">Al terminar la ruta. Toma menos de un minuto.</p>
+  <p class="sub">Al salir y al regresar. Toma menos de un minuto.</p>
 </header>
 
 <section class="aviso" id="cargando" aria-live="polite">
@@ -58,6 +58,15 @@
   <div class="tarjeta">
     <p class="unidad" id="tUnidad"></p>
     <p class="detalle" id="tDetalle"></p>
+  </div>
+
+  <div class="tarjeta">
+    <span class="lbl" id="lblMov">¿Sales o regresas?</span>
+    <div style="display:flex;gap:8px" role="group" aria-labelledby="lblMov">
+      <button type="button" class="boton secundario opcion" id="movSalida" aria-pressed="false">Salida</button>
+      <button type="button" class="boton secundario opcion" id="movRegreso" aria-pressed="false">Regreso</button>
+    </div>
+    <p class="ayuda" id="movAyuda"></p>
   </div>
 
   <div class="tarjeta">
@@ -151,12 +160,37 @@
         $('tUnidad').textContent = 'Unidad ' + d.eco;
         $('tDetalle').textContent = d.desc + ' · ' + d.placas + ' · Thermo King ' + d.tk;
         try { $('chofer').value = localStorage.getItem('chofer') || ''; } catch (e) {}
+        viaje = d.viaje || { abierto: false };
+        var nombre = $('chofer').value.trim();
+        // Si el viaje abierto es de otro chofer, lo normal es que este registrando su salida (y se cierra el anterior).
+        var mismo = viaje.abierto && (!nombre || norm(nombre) === norm(viaje.chofer));
+        marcarMov(viaje.abierto && mismo ? 'regreso' : 'salida');
         mostrar('forma');
       })
       .catch(function () { falla('Sin conexión', 'No se pudo cargar la unidad. Revisa tu señal o tus datos e intenta otra vez.', true); });
   }
 
   $('reintentar').addEventListener('click', cargarUnidad);
+
+  // Viaje: la salida lo abre y el regreso lo cierra. Si alguien no cerro, la siguiente salida lo cierra sola.
+  var movimiento = 'salida';
+  var viaje = { abierto: false };
+  function norm(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
+  function marcarMov(m) {
+    movimiento = m;
+    $('movSalida').classList.toggle('activa', m === 'salida'); $('movSalida').setAttribute('aria-pressed', m === 'salida');
+    $('movRegreso').classList.toggle('activa', m === 'regreso'); $('movRegreso').setAttribute('aria-pressed', m === 'regreso');
+    var t;
+    if (viaje.abierto) {
+      t = m === 'regreso' ? 'Cierras el viaje que abrió ' + viaje.chofer + ' (' + viaje.desde + ', ' + viaje.km + ' km).'
+        : 'El viaje de ' + viaje.chofer + ' (' + viaje.desde + ') sigue abierto. Al registrar tu salida se cierra solo.';
+    } else {
+      t = m === 'salida' ? 'Abres un viaje. Al regresar, escanea otra vez el QR para cerrarlo.' : 'No hay salida registrada; se guarda como regreso.';
+    }
+    $('movAyuda').textContent = t;
+  }
+  $('movSalida').addEventListener('click', function () { marcarMov('salida'); });
+  $('movRegreso').addEventListener('click', function () { marcarMov('regreso'); });
 
   var TEXTO_BOTON = { Km: 'Tomar foto del kilometraje', Falla: 'Foto de la falla (opcional)' };
   function prepararFoto(clave) {
@@ -225,19 +259,19 @@
     var falla = reportaFalla ? $('falla').value.trim() : '';
     if (reportaFalla && falla.length < 5) { error('Describe la falla.'); $('falla').focus(); return; }
     if (!chofer) { error('Escribe tu nombre.'); $('chofer').focus(); return; }
-    var resumen = 'Vas a registrar:\n\nUnidad ' + U.eco + '\nKm: ' + Number(km).toLocaleString('en-US') + (falla ? '\nFalla: ' + falla : '') + '\n\n¿Los datos son correctos?';
+    var resumen = 'Vas a registrar:\n\n' + (movimiento === 'salida' ? 'SALIDA' : 'REGRESO') + ' · Unidad ' + U.eco + '\nKm: ' + Number(km).toLocaleString('en-US') + (falla ? '\nFalla: ' + falla : '') + '\n\n¿Los datos son correctos?';
     if (!window.confirm(resumen)) { $('km').focus(); return; }
     try { localStorage.setItem('chofer', chofer); } catch (e) {}
     var b = $('enviar');
     b.disabled = true;
     b.textContent = 'Enviando…';
-    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, chofer: chofer, foto: fotos.Km, falla: falla, fotoFalla: falla ? (fotos.Falla || '') : '' }) })
+    api({ url: API, metodo: 'POST', cuerpo: JSON.stringify({ accion: 'captura', eco: U.eco, k: U.k, km: km, chofer: chofer, movimiento: movimiento, foto: fotos.Km, falla: falla, fotoFalla: falla ? (fotos.Falla || '') : '' }) })
       .then(function (r) {
         b.disabled = false;
         b.textContent = 'Enviar';
         if (!r.ok) { error(r.error || 'No se pudo guardar. Intenta otra vez.'); return; }
-        $('lResumen').textContent = 'Unidad ' + r.eco + ' · ' + r.km + ' km.';
-        $('lExtra').textContent = r.resumen || '';
+        $('lResumen').textContent = (r.movimiento ? r.movimiento + ' · ' : '') + 'Unidad ' + r.eco + ' · ' + r.km + ' km.';
+        $('lExtra').textContent = (r.resumen || '') + (r.movimiento === 'Salida' ? ' Al regresar, escanea otra vez el QR.' : '');
         mostrar('listo');
       })
       .catch(function () {
@@ -254,7 +288,7 @@
     $('falla').value = '';
     marcarFalla(false);
     error('');
-    mostrar('forma');
+    cargarUnidad(); // vuelve a leer el viaje: despues de una salida sigue el regreso
   });
 
   cargarUnidad();
